@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.7](https://github.com/OxideAV/oxideav/compare/v0.0.6...v0.0.7) - 2026-12-13
+
+### Other
+
+- accept Pipeline 0.2 alongside 0.1.15
+- accept oxideav-source 0.2 alongside 0.1.6
+- link the MIT license from the facade README
+- Document empty and PNG-enabled registry setups with executable README examples
+
 ### Documentation
 
 - Show the facade alone and a minimal PNG decoder setup. Both README
