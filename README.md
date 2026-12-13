@@ -99,4 +99,4 @@ only media is wanted; an encoder handed one returns
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://opensource.org/license/mit/)
