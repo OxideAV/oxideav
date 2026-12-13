@@ -1,72 +1,89 @@
 # oxideav
 
-Central aggregator crate for oxideav — re-exports and a prebuilt registry
-
-Part of the [oxideav](https://github.com/OxideAV/oxideav-workspace) framework — a pure-Rust media transcoding and streaming stack. Codec, container, and filter crates are implemented from the spec (no C codec libraries linked or wrapped, no `*-sys` crates). Optional hardware-engine crates (`oxideav-videotoolbox` / `-audiotoolbox` / `-vaapi` / `-vdpau` / `-nvidia` / `-vulkan-video`) bridge to OS APIs via runtime `dlsym`; pass `--no-hwaccel` (or omit the `hwaccel` feature) to opt out.
+This crate exposes the [OxideAV](https://github.com/OxideAV/oxideav-workspace)
+core types, pipeline and source APIs, plus helpers for opening decoders
+and encoders. Applications choose which media backends to register.
 
 ## Usage
 
+### Facade alone
+
+Add the facade to use the framework types or supply your own backends.
+
 ```toml
 [dependencies]
-oxideav = "0.0.1"
+oxideav = "0.0.6"
 ```
 
-## Decoding on every core
+```rust
+use oxideav::{RuntimeContext, core::CodecId};
 
-Codecs run **single-threaded until they are handed a thread budget**.
-`oxideav::open_decoder` / `oxideav::open_encoder` build the preferred
-implementation from a `RuntimeContext` with an
-`ExecutionContext::auto()` budget (every core) already announced:
-
-```rust,ignore
-let mut ctx = oxideav::RuntimeContext::new();
-oxideav_meta::register_all(&mut ctx);
-let mut dec = oxideav::open_decoder(&ctx, &stream.params)?;
-```
-
-If you build a codec any other way (`ctx.codecs.first_decoder(..)`,
-`oxideav::pipeline::make_decoder_with`, a codec crate's own factory),
-add the one line before the first packet:
-
-```rust,ignore
-decoder.set_execution_context(&oxideav::ExecutionContext::auto());
-```
-
-`ExecutionContext::with_threads(n)` caps the workers,
-`ExecutionContext::serial()` asks for one; output is identical at every
-budget. The `oxideav::pipeline` helpers (`transcode_simple*`,
-`Pipeline`, `Executor`) announce a budget themselves.
-
-## Stream parameters, not frame fields
-
-Frames carry no format fields **by design**: a `VideoFrame` holds
-planes and a pts, an `AudioFrame` samples and a pts. Width, height,
-pixel format, sample format, rate and channel layout are stated once,
-in the stream's `CodecParameters` — not repeated on every frame.
-
-The container's parameters are only its claim (some leave the pixel
-layout out, some state a coded rather than a cropped size). The decoder
-knows what it emits, and `oxideav::StreamDecoder` merges its report
-over the stream parameters, keeping them current through mid-stream
-changes with one integer compare per frame:
-
-```rust,ignore
-let mut dec = oxideav::StreamDecoder::open(&ctx, &stream.params)?;
-dec.send_packet(&pkt)?;
-let frame = dec.receive_frame()?;
-let p = dec.stream_params();  // width / height / pixel_format of `frame`
-if dec.params_changed() {
-    // a mid-stream switch: reconfigure the renderer / scaler
+fn main() {
+    let ctx = RuntimeContext::new();
+    assert!(!ctx.codecs.has_decoder(&CodecId::new("png")));
 }
 ```
 
-### Mid-stream changes: event or counter
+### Register a PNG decoder
+
+Enable the `png` feature of `oxideav-meta` and register it before opening
+the decoder.
+
+```toml
+[dependencies]
+oxideav = "0.0.6"
+oxideav-meta = { version = "0.0", default-features = false, features = ["png"] }
+```
+
+```rust
+use oxideav::core::{CodecId, CodecParameters, Result};
+use oxideav::{RuntimeContext, open_decoder};
+
+fn main() -> Result<()> {
+    let mut ctx = RuntimeContext::new();
+    oxideav_meta::register_all(&mut ctx);
+
+    let params = CodecParameters::video(CodecId::new("png"));
+    let decoder = open_decoder(&ctx, &params)?;
+    assert_eq!(decoder.codec_id(), &params.codec_id);
+    Ok(())
+}
+```
+
+For broader support, select a preset such as `audio`, `video` or `image`
+in place of `png`. The `pure-rust` preset omits hardware acceleration.
+To enable the default presets, use `oxideav-meta = "0.0"`.
+
+## Decoder and encoder threads
+
+`oxideav::open_decoder` and `oxideav::open_encoder` pass an automatic
+thread budget to the selected backend. Codecs built directly with a
+registry or factory start with one worker. Call
+`decoder.set_execution_context(&oxideav::ExecutionContext::auto())`
+before the first packet to enable parallel decoding where supported.
+Use `ExecutionContext::with_threads(n)` to cap the budget or
+`ExecutionContext::serial()` for one worker.
+
+## Stream parameters
+
+Frames carry media data and timestamps. Read width, height, pixel
+format, sample format, rate and channel layout from the stream's
+`CodecParameters`.
+
+A container may omit the pixel layout or report coded dimensions before
+cropping. `oxideav::StreamDecoder` merges the decoder's output parameters
+with the container metadata and tracks changes during playback.
+
+See the [StreamDecoder example](https://docs.rs/oxideav/latest/oxideav/struct.StreamDecoder.html)
+for a decode loop that handles buffered frames and end of input.
+
+### Mid-stream changes
 
 A decoder announces a mid-stream change of its output shape through its
 generation counter and — if it emits it — the in-band
 `Frame::StreamParams` event, returned right before the first frame of
 the new shape. `StreamDecoder` follows both and reports each change
-once:
+once.
 
 | Pull | Returns the event? | Where the change is flagged |
 |---|---|---|
@@ -82,4 +99,4 @@ only media is wanted; an encoder handed one returns
 
 ## License
 
-MIT — see [LICENSE](https://github.com/OxideAV/oxideav-workspace/blob/master/LICENSE).
+[MIT](LICENSE)

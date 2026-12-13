@@ -9,7 +9,7 @@ rust-version = "1.95"
 license = "MIT"
 repository = "https://github.com/OxideAV/oxideav"
 authors = ["Mark Karpeles"]
-description = "Thin facade over oxideav-core — re-exports + future high-level decode/encode invoke API. Pull in oxideav-format-all (or individual sibling crates) alongside this to populate the codec/container/filter/source registries."
+description = "Rust media facade with decoder, encoder and pipeline helpers. Register backends with oxideav-meta or individual codec and container crates."
 
 readme = "README.md"
 homepage = "https://github.com/OxideAV/oxideav"
@@ -17,13 +17,13 @@ keywords = ["multimedia", "audio", "video", "codec", "transcoding"]
 categories = ["multimedia", "multimedia::encoding"]
 
 [dependencies]
-# This crate is intentionally NOT an aggregator — adding a new sibling
-# does not touch this manifest. The umbrella delegates registry walking
-# to oxideav-core's distributed-slice and exposes the result through a
-# 1-line `with_all_features()` wrapper. Consumers depending on
-# `oxideav-format-all` (or individual sibling crates) populate the slice
-# at link time; this crate just walks it.
+# Applications choose and register their own backends.
 oxideav-core = { version = "0.1" }
 oxideav-pipeline = { version = "0.1" }
 oxideav-source = { version = "0.1" }
 log = "0.4"
+
+[dev-dependencies]
+# Exercise the README's minimal registry setup without adding codec
+# dependencies to downstream builds.
+oxideav-meta = { version = "0.0", default-features = false, features = ["png"] }

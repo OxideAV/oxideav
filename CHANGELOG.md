@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- Show the facade alone and a minimal PNG decoder setup. Both README
+  examples now run under `cargo test --doc`.
+
 ## [0.0.6](https://github.com/OxideAV/oxideav/compare/v0.0.5...v0.0.6) - 2026-11-06
 
 ### Other

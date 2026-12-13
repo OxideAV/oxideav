@@ -1,102 +1,40 @@
-//! Thin facade over [`oxideav_core`].
+//! Media helpers over [`oxideav_core`] and [`oxideav_pipeline`].
 //!
-//! `oxideav` is **no longer an aggregator** — it does NOT depend on any
-//! sibling codec / container / filter / source crate. Sibling crates
-//! declare their entry points via the [`oxideav_core::register!`]
-//! macro; the [`oxideav-meta`](https://crates.io/crates/oxideav-meta)
-//! crate's build script then enumerates the enabled sibling deps and
-//! emits a `register_all(ctx)` body that calls each.
+//! [`RuntimeContext::new`] starts with empty registries. Applications
+//! select backends with [`oxideav-meta`](https://crates.io/crates/oxideav-meta)
+//! and call `oxideav_meta::register_all(&mut ctx)`, or use individual
+//! codec and container registrars. The [README](https://github.com/OxideAV/oxideav#usage)
+//! has complete dependency declarations for both the facade alone
+//! and a minimal PNG build.
 //!
-//! Consumers that want "everything the framework knows about" depend
-//! on `oxideav-meta` with the `all` feature (or on a slimmer
-//! preset like `audio` / `video` / `image` / `subtitles` / `hwaccel`,
-//! or on individual sibling crates) and call
-//! `oxideav_meta::register_all`.
+//! # Decoder and encoder threads
 //!
-//! # Quick start (everything)
+//! [`open_decoder`] and [`open_encoder`] select a registered backend and
+//! apply [`ExecutionContext::auto`]. For a fixed budget, pass
+//! [`ExecutionContext::with_threads`] or [`ExecutionContext::serial`]
+//! to [`open_decoder_with`] or [`open_encoder_with`]. A decoder obtained
+//! directly from the registry starts on one worker. Call
+//! [`core::Decoder::set_execution_context`] before the first packet to
+//! enable parallel decoding on a backend that supports it.
 //!
-//! ```toml
-//! [dependencies]
-//! oxideav = "*"
-//! oxideav-meta = { version = "*", features = ["all"] }
-//! ```
+//! # Stream parameters
 //!
-//! ```ignore
-//! let mut ctx = oxideav::RuntimeContext::new();
-//! oxideav_meta::register_all(&mut ctx);
-//! ```
+//! [`StreamDecoder`] merges the decoder's reported output format with
+//! the container metadata. Read the current [`core::CodecParameters`]
+//! from [`StreamDecoder::stream_params`] after each frame. Check
+//! [`StreamDecoder::params_changed`] to decide when to reconfigure a
+//! renderer or encoder.
 //!
-//! # Quick start (selective)
-//!
-//! ```toml
-//! [dependencies]
-//! oxideav = "*"
-//! oxideav-meta = { version = "*", default-features = false, features = ["h264", "aac", "mp4"] }
-//! ```
-//!
-//! ```ignore
-//! let mut ctx = oxideav::RuntimeContext::new();
-//! oxideav_meta::register_all(&mut ctx);  // h264 + aac + mp4 only
-//! ```
-//!
-//! # Decoding on every core
-//!
-//! A codec runs **single-threaded until it is handed a thread budget**
-//! (`oxideav-core`'s threading contract): a decoder built straight from
-//! the registry (`ctx.codecs.first_decoder(..)`,
-//! [`pipeline::make_decoder_with`], a crate's own `make_decoder`) keeps
-//! a 1080p AV1 / VP9 / HEVC stream on one core. Either build it through
-//! [`open_decoder`] / [`open_encoder`], which announce
-//! [`ExecutionContext::auto`] for you, or make the call yourself before
-//! the first packet:
-//!
-//! ```ignore
-//! decoder.set_execution_context(&oxideav::ExecutionContext::auto());
-//! ```
-//!
-//! [`ExecutionContext::with_threads`]`(n)` caps the workers,
-//! [`ExecutionContext::serial`] asks for one; output is identical at
-//! every budget. The helpers in [`pipeline`] (`transcode_simple*`,
-//! `Pipeline`, `Executor`) do this themselves.
-//!
-//! ```ignore
-//! let mut ctx = oxideav::RuntimeContext::new();
-//! oxideav_meta::register_all(&mut ctx);
-//! let mut dmx = /* open a demuxer */;
-//! let mut dec = oxideav::open_decoder(&ctx, &dmx.streams()[0].params)?;
-//! dec.send_packet(&dmx.next_packet()?)?;
-//! let frame = dec.receive_frame()?;
-//! ```
+//! [`StreamDecoder::receive_frame`] consumes any
+//! [`core::Frame::StreamParams`] event and reports the change on the next
+//! media frame. [`StreamDecoder::receive_frame_or_event`] also returns
+//! the event itself. When using [`open_decoder`] directly,
+//! [`core::Frame::is_stream_params`] identifies these events.
 
-//!
-//! # Stream parameters, not frame fields
-//!
-//! Frames carry no format fields **by design**: a `VideoFrame` has
-//! planes and a pts, an `AudioFrame` samples and a pts. Width, height,
-//! pixel format, sample format, sample rate and channel layout do not
-//! change sixty times a second, so they are stated once, in the
-//! stream's [`CodecParameters`]. Read them from
-//! the stream — and since the decoder knows better than the container
-//! what it emits (the cropped size, the layout a container left out),
-//! use [`StreamDecoder`], which merges the decoder's report into the
-//! stream parameters and keeps them current through mid-stream changes:
-//!
-//! ```ignore
-//! let mut dec = oxideav::StreamDecoder::open(&ctx, &stream.params)?;
-//! dec.send_packet(&pkt)?;
-//! let frame = dec.receive_frame()?;
-//! let p = dec.stream_params(); // width / height / pixel_format of `frame`
-//! if dec.params_changed() { /* first frame or a mid-stream switch */ }
-//! ```
-//!
-//! A decoder may announce a mid-stream change with the in-band
-//! [`Frame::StreamParams`](core::Frame::StreamParams) event.
-//! [`StreamDecoder::receive_frame`] consumes it (media frames only, the
-//! change flagged by `params_changed()` on the first frame of the new
-//! shape); [`StreamDecoder::receive_frame_or_event`] is the opt-in that
-//! yields it as-is. A decoder used directly (from [`open_decoder`])
-//! returns its events from `receive_frame` — skip them with
-//! `frame.is_stream_params()` where only media is wanted.
+// Test the published usage examples verbatim, including both registry states.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+mod readme {}
 
 mod stream;
 
